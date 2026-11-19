@@ -200,6 +200,12 @@ public class RedisDeviceEventStreamListener {
             } catch (RedisCommandExecutionException x) {
                 log.error("### Stream not existing, we should not be here ");
                 prometeusService.addRedisStreamError();
+            } catch (RedisCommandTimeoutException x) {
+                log.error("### Stream timeout, we should not be here ");
+                prometeusService.addRedisStreamError();
+            } catch (Exception x) {
+                log.error("### Stream error, we should not be here ", x);
+                prometeusService.addRedisStreamError();
             } finally {
                 this.runningJobs--;
             }

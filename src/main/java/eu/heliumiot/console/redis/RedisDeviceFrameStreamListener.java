@@ -132,6 +132,7 @@ public class RedisDeviceFrameStreamListener {
             } catch (RedisBusyException redisBusyException) {
                 // consumer group exist ... basically a normal situation
                 this.streamExists = true;
+                log.info("Redis stream joined");
             } catch (Exception x) {
                 // the stream does not exist yet ... until the first device it seems we don't have it or it's name
             }
