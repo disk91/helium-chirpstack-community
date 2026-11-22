@@ -106,7 +106,12 @@
   # The custom ADR plugin must be implemented in JavaScript. For an example
   # skeleton, please see:
   # https://github.com/chirpstack/chirpstack/blob/master/examples/adr_plugins/plugin_skeleton.js
-  adr_plugins=[ "/etc/chirpstack/adr/no_adr.js", "/etc/chirpstack/adr/force_dr1_adr.js" ]
+  adr_plugins=[
+    "/etc/chirpstack/adr/no_adr.js",
+    "/etc/chirpstack/adr/force_dr0_adr.js",
+    "/etc/chirpstack/adr/force_dr1_adr.js",
+    "/etc/chirpstack/adr/force_dr2_adr.js",
+    "/etc/chirpstack/adr/force_dr3_adr.js" ]
 
 # API interface configuration.
 [api]
