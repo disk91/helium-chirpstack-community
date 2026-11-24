@@ -12,6 +12,20 @@ logger = logging.getLogger(__name__)
 
 PAGE_SIZE = 100
 
+# Maps ChirpStack integration kind (as returned by GET /integrations) to its REST path segment.
+INTEGRATION_PATH_MAP = {
+    "HTTP": "http",
+    "INFLUXDB": "influx-db",
+    "THINGSBOARD": "thingsboard",
+    "MYDEVICES": "my-devices",
+    "LORACLOUD": "lora-cloud",
+    "AWS_SNS": "aws-sns",
+    "AZURE_SERVICE_BUS": "azure-service-bus",
+    "GCP_PUB_SUB": "gcp-pub-sub",
+    "PILOT_THINGS": "pilot-things",
+    "THING_PARK": "thing-park",
+}
+
 
 class ChirpStackRESTClient(ChirpStackAPIClient):
     """REST API client for ChirpStack."""
@@ -224,6 +238,65 @@ class ChirpStackRESTClient(ChirpStackAPIClient):
             nwk_key=k.get('nwkKey', ''),
             app_key=k.get('appKey', ''),
         )
+
+    # ------------------------------------------------------------------ raw accessors
+    # Return the full API JSON response without dataclass conversion.
+    # Used by export_cs.py for ChirpStack-native (verbatim) export.
+
+    def get_tenant_raw(self, tenant_id: str) -> Optional[dict]:
+        return self._get(f'tenants/{tenant_id}')
+
+    def get_device_profile_raw(self, profile_id: str) -> Optional[dict]:
+        return self._get(f'device-profiles/{profile_id}')
+
+    def get_application_raw(self, application_id: str) -> Optional[dict]:
+        return self._get(f'applications/{application_id}')
+
+    def get_device_raw(self, dev_eui: str) -> Optional[dict]:
+        return self._get(f'devices/{dev_eui}')
+
+    def get_device_activation_raw(self, dev_eui: str) -> Optional[dict]:
+        data = self._get(f'devices/{dev_eui}/activation')
+        if data is None:
+            return None
+        a = data.get('deviceActivation') or {}
+        return data if a.get('devAddr') else None
+
+    def get_device_keys_raw(self, dev_eui: str) -> Optional[dict]:
+        data = self._get(f'devices/{dev_eui}/keys')
+        if data is None:
+            return None
+        k = data.get('deviceKeys') or {}
+        return data if (k.get('nwkKey') or k.get('appKey')) else None
+
+    def list_integrations(self, app_id: str) -> List[str]:
+        """Return list of integration kind strings configured for an application."""
+        data = self._get(f'applications/{app_id}/integrations')
+        if not data:
+            return []
+        return [item.get('kind', '') for item in data.get('result', []) if item.get('kind')]
+
+    def get_integration(self, app_id: str, kind: str) -> Optional[dict]:
+        path = INTEGRATION_PATH_MAP.get(kind)
+        if not path:
+            logger.debug("Unknown integration kind %s — skipping", kind)
+            return None
+        return self._get(f'applications/{app_id}/integrations/{path}')
+
+    def list_multicast_groups_raw(self, application_id: str) -> List[dict]:
+        """Return full multicast group dicts (including keys) for an application."""
+        rows = self._paginate('multicast-groups', 'result', {'applicationId': application_id})
+        result = []
+        for r in rows:
+            detail = self._get(f"multicast-groups/{r['id']}")
+            if detail:
+                result.append(detail)
+        return result
+
+    def list_multicast_group_devices(self, mc_id: str) -> List[str]:
+        """Return DevEUIs of devices belonging to a multicast group."""
+        rows = self._paginate(f'multicast-groups/{mc_id}/devices', 'result')
+        return [r.get('devEui', '').upper() for r in rows if r.get('devEui')]
 
     def list_multicast_groups(self, application_id: str) -> List[MulticastGroupInfo]:
         rows = self._paginate('multicast-groups', 'result', {'applicationId': application_id})

@@ -56,6 +56,32 @@ REG_PARAMS_REV_MAP = {
 }
 
 
+# Maps integration kind string to (gRPC request class name, stub method name).
+INTEGRATION_GRPC_MAP = {
+    'HTTP':               ('GetHttpIntegrationRequest',           'GetHttpIntegration'),
+    'INFLUXDB':           ('GetInfluxDbIntegrationRequest',       'GetInfluxDbIntegration'),
+    'THINGSBOARD':        ('GetThingsBoardIntegrationRequest',    'GetThingsBoardIntegration'),
+    'MYDEVICES':          ('GetMyDevicesIntegrationRequest',      'GetMyDevicesIntegration'),
+    'LORACLOUD':          ('GetLoraCloudIntegrationRequest',      'GetLoraCloudIntegration'),
+    'AWS_SNS':            ('GetAwsSnsIntegrationRequest',         'GetAwsSnsIntegration'),
+    'AZURE_SERVICE_BUS':  ('GetAzureServiceBusIntegrationRequest','GetAzureServiceBusIntegration'),
+    'GCP_PUB_SUB':        ('GetGcpPubSubIntegrationRequest',      'GetGcpPubSubIntegration'),
+    'PILOT_THINGS':       ('GetPilotThingsIntegrationRequest',    'GetPilotThingsIntegration'),
+    'THING_PARK':         ('GetThingParkIntegrationRequest',      'GetThingParkIntegration'),
+}
+
+
+def _pb_to_dict(msg) -> dict:
+    """Convert a protobuf message to a JSON-compatible dict (camelCase, enum strings)."""
+    from google.protobuf import json_format
+    return json_format.MessageToDict(
+        msg,
+        including_default_value_fields=True,
+        preserving_proto_field_name=False,   # camelCase → matches ChirpStack REST format
+        use_integers_for_enums=False,         # enum names as strings (e.g. "EU868")
+    )
+
+
 class ChirpStackGRPCClient(ChirpStackAPIClient):
     """gRPC API client for ChirpStack."""
 
@@ -305,6 +331,128 @@ class ChirpStackGRPCClient(ChirpStackAPIClient):
         except Exception as e:
             logger.debug("No keys for %s: %s", dev_eui, e)
             return None
+
+    # ------------------------------------------------------------------ raw accessors
+    # Return JSON-compatible dicts built from protobuf via MessageToDict.
+    # Field names are camelCase and enum values are strings — same format as REST.
+
+    def get_tenant_raw(self, tenant_id: str) -> Optional[dict]:
+        req = cs_api.GetTenantRequest()
+        req.id = tenant_id
+        resp = self.tenant_stub.Get(req, metadata=self.metadata)
+        return {'tenant': _pb_to_dict(resp.tenant)}
+
+    def get_device_profile_raw(self, profile_id: str) -> Optional[dict]:
+        req = cs_api.GetDeviceProfileRequest()
+        req.id = profile_id
+        resp = self.dp_stub.Get(req, metadata=self.metadata)
+        return {'deviceProfile': _pb_to_dict(resp.device_profile)}
+
+    def get_application_raw(self, application_id: str) -> Optional[dict]:
+        req = cs_api.GetApplicationRequest()
+        req.id = application_id
+        resp = self.app_stub.Get(req, metadata=self.metadata)
+        return {'application': _pb_to_dict(resp.application)}
+
+    def get_device_raw(self, dev_eui: str) -> Optional[dict]:
+        req = cs_api.GetDeviceRequest()
+        req.dev_eui = dev_eui
+        resp = self.device_stub.Get(req, metadata=self.metadata)
+        return {'device': _pb_to_dict(resp.device)}
+
+    def get_device_activation_raw(self, dev_eui: str) -> Optional[dict]:
+        try:
+            req = cs_api.GetDeviceActivationRequest()
+            req.dev_eui = dev_eui
+            resp = self.device_stub.GetActivation(req, metadata=self.metadata)
+            a = resp.device_activation
+            if not a.dev_addr:
+                return None
+            return {'deviceActivation': _pb_to_dict(a)}
+        except Exception as e:
+            logger.debug("No activation for %s: %s", dev_eui, e)
+            return None
+
+    def get_device_keys_raw(self, dev_eui: str) -> Optional[dict]:
+        try:
+            req = cs_api.GetDeviceKeysRequest()
+            req.dev_eui = dev_eui
+            resp = self.device_stub.GetKeys(req, metadata=self.metadata)
+            k = resp.device_keys
+            if not k.nwk_key and not k.app_key:
+                return None
+            return {'deviceKeys': _pb_to_dict(k)}
+        except Exception as e:
+            logger.debug("No keys for %s: %s", dev_eui, e)
+            return None
+
+    def list_integrations(self, app_id: str) -> List[str]:
+        from google.protobuf import json_format
+        req = cs_api.ListIntegrationsRequest()
+        req.application_id = app_id
+        resp = self.app_stub.ListIntegrations(req, metadata=self.metadata)
+        resp_dict = json_format.MessageToDict(
+            resp, including_default_value_fields=True, use_integers_for_enums=False,
+        )
+        return [item.get('kind', '') for item in resp_dict.get('result', [])
+                if item.get('kind')]
+
+    def get_integration(self, app_id: str, kind: str) -> Optional[dict]:
+        entry = INTEGRATION_GRPC_MAP.get(kind)
+        if entry is None:
+            logger.debug("Unknown integration kind %s — skipping", kind)
+            return None
+        req_class_name, stub_method_name = entry
+        req_class = getattr(cs_api, req_class_name, None)
+        stub_method = getattr(self.app_stub, stub_method_name, None)
+        if req_class is None or stub_method is None:
+            logger.debug("gRPC integration %s not available in installed chirpstack-api", kind)
+            return None
+        try:
+            req = req_class()
+            req.application_id = app_id
+            resp = stub_method(req, metadata=self.metadata)
+            integ = getattr(resp, 'integration', None)
+            if integ is None:
+                return None
+            return {'integration': _pb_to_dict(integ)}
+        except Exception as e:
+            logger.debug("get_integration %s %s: %s", app_id, kind, e)
+            return None
+
+    def list_multicast_groups_raw(self, application_id: str) -> List[dict]:
+        req = cs_api.ListMulticastGroupsRequest()
+        req.application_id = application_id
+        req.limit = PAGE_SIZE
+        req.offset = 0
+        result = []
+        while True:
+            resp = self.mc_stub.List(req, metadata=self.metadata)
+            for mg in resp.result:
+                detail_req = cs_api.GetMulticastGroupRequest()
+                detail_req.id = mg.id
+                detail_resp = self.mc_stub.Get(detail_req, metadata=self.metadata)
+                result.append({'multicastGroup': _pb_to_dict(detail_resp.multicast_group)})
+            req.offset += len(resp.result)
+            if req.offset >= resp.total_count or not resp.result:
+                break
+        return result
+
+    def list_multicast_group_devices(self, mc_id: str) -> List[str]:
+        req = cs_api.ListMulticastGroupDevicesRequest()
+        req.multicast_group_id = mc_id
+        req.limit = PAGE_SIZE
+        req.offset = 0
+        result = []
+        while True:
+            resp = self.mc_stub.ListDevices(req, metadata=self.metadata)
+            for item in resp.result:
+                if item.dev_eui:
+                    result.append(item.dev_eui.upper())
+            req.offset += len(resp.result)
+            if req.offset >= resp.total_count or not resp.result:
+                break
+        return result
 
     def list_multicast_groups(self, application_id: str) -> List[MulticastGroupInfo]:
         req = cs_api.ListMulticastGroupsRequest()

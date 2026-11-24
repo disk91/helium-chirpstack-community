@@ -161,6 +161,34 @@ class ChirpStackWriteRESTClient(ChirpStackRESTClient):
         new_id = self.create_device_profile(profile_body)
         return new_id, True
 
+    # ---------------------------------------------------------------- integrations
+
+    def create_integration(self, app_id: str, kind: str, body: dict) -> None:
+        from .api_rest import INTEGRATION_PATH_MAP
+        path = INTEGRATION_PATH_MAP.get(kind)
+        if not path:
+            raise ValueError(f"Unknown integration kind: {kind}")
+        self._post(f"applications/{app_id}/integrations/{path}", body)
+
+    def update_integration(self, app_id: str, kind: str, body: dict) -> None:
+        from .api_rest import INTEGRATION_PATH_MAP
+        path = INTEGRATION_PATH_MAP.get(kind)
+        if not path:
+            raise ValueError(f"Unknown integration kind: {kind}")
+        self._put(f"applications/{app_id}/integrations/{path}", body)
+
+    def set_or_update_integration(self, app_id: str, kind: str, body: dict) -> bool:
+        """Create integration, update on conflict. Returns True if newly created."""
+        import requests as _req
+        try:
+            self.create_integration(app_id, kind, body)
+            return True
+        except _req.HTTPError as e:
+            if e.response is not None and e.response.status_code in (409, 500):
+                self.update_integration(app_id, kind, body)
+                return False
+            raise
+
     def get_accessible_tenants(self) -> List[Any]:
         """List accessible tenants (may fail for tenant-scoped keys)."""
         try:
