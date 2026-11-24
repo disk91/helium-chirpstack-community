@@ -52,7 +52,6 @@ import java.util.*;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 import static eu.heliumiot.console.service.HeliumParameterService.PARAM_MQTT_CLIENT_ID;
 import static fr.ingeniousthings.tools.Tools.ANSI_RESET;
@@ -506,6 +505,10 @@ public class MqttLoRaListener implements MqttCallback {
             //       app eui (rev)   dev eui (rev)  nonce  MIC  CRC
 
             byte[] payload = uf.getPhyPayload().toByteArray();
+            if ( payload.length < 8) {
+                log.warn("MQTT LL - Bridge packet too short({}) on {}, ignoring", payload.length, e.topic);
+                return;
+            }
 
             // Generate a key for the packet based on DevAddr + FCnt + MIC
             int addrFcnt = ((payload[1] & 0xFF) << 24)
