@@ -111,7 +111,9 @@
     "/etc/chirpstack/adr/force_dr0_adr.js",
     "/etc/chirpstack/adr/force_dr1_adr.js",
     "/etc/chirpstack/adr/force_dr2_adr.js",
-    "/etc/chirpstack/adr/force_dr3_adr.js" ]
+    "/etc/chirpstack/adr/force_dr3_adr.js",
+    "/etc/chirpstack/adr/force_nbtrans-3-dr-5_adr.js"
+  ]
 
 # API interface configuration.
 [api]
