@@ -158,7 +158,9 @@ public class NovaService {
                         // process later
                         addDelayedSessionRefresh(new SessionRefreshRequest(session.devEUI, session.time, session.retry + 1));
                     } else {
-                        routes.putIfAbsent(routeId, routeId);
+                        if ( routeId != null ) {
+                            routes.putIfAbsent(routeId, routeId);
+                        }
                     }
                 }
             }
@@ -1926,6 +1928,7 @@ public class NovaService {
     private List<skf_v1> grpcListSessionsByDevaddr(int devAddr, String routeId) {
 
         if ( ! this.grpcInitOk ) return null;
+        if ( routeId == null || routeId.isEmpty() ) return null;
 
         long start = Now.NowUtcMs();
         log.debug("GRPC List sessions for {} in route {}", String.format("0x%08X", devAddr), routeId);
